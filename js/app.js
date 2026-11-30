@@ -1,0 +1,539 @@
+import { CATALOG, totalWidth, sizeLabel } from './catalog.js';
+import { drawFrameOnFace, frameThumb } from './frames.js';
+import { measure, summarize, SHAPES, SHAPE_INFO } from './faceShape.js';
+import { rankFrames, STYLE_LABEL } from './recommend.js';
+import * as store from './storage.js';
+
+const VISION_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+const SCAN_SAMPLES = 40;
+
+const $ = (id) => document.getElementById(id);
+const el = {
+  video: $('video'), canvas: $('canvas'), stageEmpty: $('stageEmpty'), stageMsg: $('stageMsg'),
+  scanProgress: $('scanProgress'), btnCamera: $('btnCamera'), fileInput: $('fileInput'), btnScan: $('btnScan'),
+  tryonBar: $('tryonBar'), tryonName: $('tryonName'), btnClearTry: $('btnClearTry'), btnSnap: $('btnSnap'),
+  btnPrevTry: $('btnPrevTry'), btnNextTry: $('btnNextTry'),
+  profileEmpty: $('profileEmpty'), profileResult: $('profileResult'), shapeName: $('shapeName'),
+  shapeConfidence: $('shapeConfidence'), shapeDesc: $('shapeDesc'), shapeBars: $('shapeBars'),
+  mWidth: $('mWidth'), mPd: $('mPd'), mFrame: $('mFrame'),
+  manualShape: $('manualShape'), manualWidth: $('manualWidth'),
+  budget: $('budget'), budgetLabel: $('budgetLabel'), budgetChips: $('budgetChips'),
+  prefType: $('prefType'), prefMaterial: $('prefMaterial'), prefSort: $('prefSort'), prefHideAvoid: $('prefHideAvoid'),
+  results: $('results'), matchCount: $('matchCount'), favCount: $('favCount'),
+  tabMatches: $('tabMatches'), tabFavorites: $('tabFavorites'), cardTpl: $('cardTpl'),
+};
+const ctx = el.canvas.getContext('2d');
+
+const state = {
+  landmarker: null,
+  landmarkerMode: null,
+  mode: null,            // 'camera' | 'photo' | null
+  stream: null,
+  photo: null,
+  lastLm: null,
+  scanning: false,
+  samples: [],
+  scanAttempts: 0,
+  pose: null,            // smoothed try-on pose
+  tryOnId: null,
+  tab: 'matches',
+  favorites: store.loadFavorites(),
+  profile: store.loadProfile(),   // { shape, faceWidthMm, pdMm, shapeScores, source }
+  prefs: { budgetMax: null, type: 'all', material: 'all', sort: 'match', hideAvoid: false, ...store.loadPrefs() },
+  lastRanked: [],
+};
+
+// ---------- Face landmarker ----------
+
+let loadingPromise = null;
+async function getLandmarker(runningMode) {
+  if (!loadingPromise) {
+    loadingPromise = (async () => {
+      showMsg('Loading face scanner…');
+      const { FaceLandmarker, FilesetResolver } = await import(VISION_URL);
+      const fileset = await FilesetResolver.forVisionTasks(`${VISION_URL}/wasm`);
+      const opts = (delegate) => ({
+        baseOptions: { modelAssetPath: MODEL_URL, delegate },
+        runningMode,
+        numFaces: 1,
+        outputFaceBlendshapes: false,
+      });
+      let lm;
+      try { lm = await FaceLandmarker.createFromOptions(fileset, opts('GPU')); }
+      catch { lm = await FaceLandmarker.createFromOptions(fileset, opts('CPU')); }
+      state.landmarker = lm;
+      state.landmarkerMode = runningMode;
+      hideMsg();
+      return lm;
+    })().catch((err) => {
+      loadingPromise = null;
+      throw err;
+    });
+  }
+  const lm = await loadingPromise;
+  if (state.landmarkerMode !== runningMode) {
+    await lm.setOptions({ runningMode });
+    state.landmarkerMode = runningMode;
+  }
+  return lm;
+}
+
+const mirror = (lms) => lms.map((p) => ({ x: 1 - p.x, y: p.y, z: p.z }));
+
+// ---------- Camera ----------
+
+async function startCamera() {
+  if (state.mode === 'camera') return stopCamera();
+  try {
+    el.btnCamera.disabled = true;
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } },
+      audio: false,
+    });
+    state.stream = stream;
+    el.video.srcObject = stream;
+    await el.video.play();
+    state.mode = 'camera';
+    state.photo = null;
+    el.stageEmpty.hidden = true;
+    el.btnCamera.textContent = 'Stop camera';
+    sizeCanvas(el.video.videoWidth, el.video.videoHeight);
+    await getLandmarker('VIDEO');
+    el.btnScan.disabled = false;
+    requestAnimationFrame(cameraLoop);
+  } catch (err) {
+    console.error(err);
+    stopCamera();
+    showMsg(err?.name === 'NotAllowedError'
+      ? 'Camera permission was blocked. Allow it in your browser, or upload a photo.'
+      : 'Could not start the camera or scanner. Try uploading a photo, or set your face shape manually.', 6000);
+  } finally {
+    el.btnCamera.disabled = false;
+  }
+}
+
+function stopCamera() {
+  state.stream?.getTracks().forEach((t) => t.stop());
+  state.stream = null;
+  if (state.mode === 'camera') {
+    state.mode = null;
+    state.lastLm = null;
+    el.stageEmpty.hidden = false;
+    ctx.clearRect(0, 0, el.canvas.width, el.canvas.height);
+    el.btnScan.disabled = true;
+  }
+  el.btnCamera.textContent = 'Start camera';
+}
+
+let lastVideoTime = -1;
+function cameraLoop() {
+  if (state.mode !== 'camera') return;
+  const v = el.video;
+  if (v.readyState >= 2 && state.landmarker) {
+    if (v.videoWidth && (v.videoWidth !== el.canvas.width || v.videoHeight !== el.canvas.height)) {
+      sizeCanvas(v.videoWidth, v.videoHeight);
+    }
+    if (v.currentTime !== lastVideoTime) {
+      lastVideoTime = v.currentTime;
+      const res = state.landmarker.detectForVideo(v, performance.now());
+      state.lastLm = res.faceLandmarks?.[0] ? mirror(res.faceLandmarks[0]) : null;
+      if (state.scanning) collectSample();
+    }
+    render();
+  }
+  requestAnimationFrame(cameraLoop);
+}
+
+// ---------- Photo ----------
+
+async function loadPhoto(file) {
+  if (!file) return;
+  stopCamera();
+  const img = new Image();
+  img.src = URL.createObjectURL(file);
+  try { await img.decode(); } catch { return showMsg('That file could not be opened as an image.', 4000); }
+  state.mode = 'photo';
+  state.photo = img;
+  state.pose = null;
+  el.stageEmpty.hidden = true;
+  sizeCanvas(img.naturalWidth, img.naturalHeight);
+  render();
+  try {
+    const lm = await getLandmarker('IMAGE');
+    const res = lm.detect(img);
+    state.lastLm = res.faceLandmarks?.[0] ?? null;
+    render();
+    if (!state.lastLm) return showMsg('No face found. Try a brighter, straight-on photo.', 5000);
+    el.btnScan.disabled = false;
+    finishScan([measure(state.lastLm, el.canvas.width, el.canvas.height)], 'photo');
+  } catch (err) {
+    console.error(err);
+    showMsg('The face scanner could not load. You can still set your face shape manually.', 6000);
+  }
+}
+
+// ---------- Scanning ----------
+
+function startScan() {
+  if (state.mode === 'photo') {
+    if (state.lastLm) finishScan([measure(state.lastLm, el.canvas.width, el.canvas.height)], 'photo');
+    return;
+  }
+  if (state.mode !== 'camera') return;
+  state.scanning = true;
+  state.samples = [];
+  state.scanAttempts = 0;
+  el.btnScan.disabled = true;
+  el.scanProgress.hidden = false;
+  showMsg('Hold still and look straight at the camera…');
+}
+
+function collectSample() {
+  state.scanAttempts++;
+  const m = state.lastLm && measure(state.lastLm, el.canvas.width, el.canvas.height);
+  if (!m) showMsg('Looking for your face…');
+  else if (!m.frontal) showMsg('Turn to face the camera straight on');
+  else {
+    state.samples.push(m);
+    showMsg('Hold still…');
+  }
+  el.scanProgress.firstElementChild.style.width = `${(state.samples.length / SCAN_SAMPLES) * 100}%`;
+
+  if (state.samples.length >= SCAN_SAMPLES) {
+    finishScan(state.samples, 'camera');
+  } else if (state.scanAttempts > SCAN_SAMPLES * 8) {
+    stopScan();
+    showMsg('Could not get a clear scan. Try better lighting and face the camera.', 5000);
+  }
+}
+
+function stopScan() {
+  state.scanning = false;
+  el.scanProgress.hidden = true;
+  el.scanProgress.firstElementChild.style.width = '0';
+  el.btnScan.disabled = state.mode == null;
+}
+
+function finishScan(samples, source) {
+  stopScan();
+  const summary = summarize(samples);
+  if (!summary) return showMsg('Scan failed. Please try again.', 4000);
+  if (source === 'photo' && samples[0] && !samples[0].frontal) {
+    showMsg('Photo is a bit angled, so results may be off. A straight-on photo works best.', 5000);
+  } else {
+    showMsg('Scan complete', 1800);
+  }
+  setProfile({ ...summary, source });
+}
+
+// ---------- Rendering the stage ----------
+
+function sizeCanvas(w, h) {
+  el.canvas.width = w;
+  el.canvas.height = h;
+}
+
+function render() {
+  const { width: W, height: H } = el.canvas;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (state.mode === 'camera') {
+    ctx.setTransform(-1, 0, 0, 1, W, 0);   // selfie mirror
+    ctx.drawImage(el.video, 0, 0, W, H);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  } else if (state.mode === 'photo' && state.photo) {
+    ctx.drawImage(state.photo, 0, 0, W, H);
+  } else {
+    return;
+  }
+
+  const lm = state.lastLm;
+  if (!lm) return;
+
+  if (state.scanning) drawScanDots(lm, W, H);
+
+  const frame = state.tryOnId && CATALOG.find((f) => f.id === state.tryOnId);
+  if (frame) {
+    const m = measure(lm, W, H);
+    if (!m) return;
+    const target = {
+      x: (m.pupilLeft.x + m.pupilRight.x) / 2,
+      y: (m.pupilLeft.y + m.pupilRight.y) / 2,
+      angle: m.roll,
+      pxPerMm: m.irisPx / 11.7,
+    };
+    // Smooth jitter on live video; snap for photos.
+    const p = state.pose;
+    const k = state.mode === 'camera' && p ? 0.35 : 1;
+    state.pose = p ? {
+      x: p.x + (target.x - p.x) * k,
+      y: p.y + (target.y - p.y) * k,
+      angle: p.angle + (target.angle - p.angle) * k,
+      pxPerMm: p.pxPerMm + (target.pxPerMm - p.pxPerMm) * (k * 0.5),
+    } : target;
+    drawFrameOnFace(ctx, frame, state.pose);
+  }
+}
+
+const OUTLINE = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152,
+  148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
+function drawScanDots(lm, W, H) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  for (let i = 0; i < 468; i += 3) {
+    ctx.fillRect(lm[i].x * W - 1, lm[i].y * H - 1, 2, 2);
+  }
+  ctx.strokeStyle = '#f08a58';
+  ctx.lineWidth = Math.max(2, W / 400);
+  ctx.beginPath();
+  OUTLINE.forEach((i, n) => (n ? ctx.lineTo(lm[i].x * W, lm[i].y * H) : ctx.moveTo(lm[i].x * W, lm[i].y * H)));
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+}
+
+let msgTimer = null;
+function showMsg(text, ms) {
+  el.stageMsg.textContent = text;
+  el.stageMsg.hidden = false;
+  clearTimeout(msgTimer);
+  if (ms) msgTimer = setTimeout(hideMsg, ms);
+}
+function hideMsg() { el.stageMsg.hidden = true; }
+
+// ---------- Profile ----------
+
+function setProfile(p) {
+  state.profile = p;
+  store.saveProfile(p);
+  renderProfile();
+  renderResults();
+}
+
+function renderProfile() {
+  const p = state.profile;
+  const has = p && (p.shape || p.faceWidthMm);
+  el.profileEmpty.hidden = !!has;
+  el.profileResult.hidden = !has;
+  el.manualShape.value = p?.shape ?? '';
+  el.manualWidth.value = p?.faceWidthMm ?? '';
+  if (!has) return;
+
+  el.shapeName.textContent = p.shape ?? 'Not set';
+  el.shapeDesc.textContent = p.shape ? SHAPE_INFO[p.shape] : '';
+  const scanned = p.shapeScores && p.source !== 'manual';
+  el.shapeConfidence.textContent = scanned
+    ? `${Math.round((p.shapeScores[p.shape] ?? 0) * 100)}% match`
+    : p.source === 'manual' ? 'Set manually' : '';
+
+  el.shapeBars.innerHTML = '';
+  if (scanned) {
+    for (const s of [...SHAPES].sort((a, b) => p.shapeScores[b] - p.shapeScores[a])) {
+      const pct = Math.round(p.shapeScores[s] * 100);
+      el.shapeBars.insertAdjacentHTML('beforeend',
+        `<span>${s}</span><div class="b"><div style="width:${pct}%"></div></div><span class="v">${pct}%</span>`);
+    }
+  }
+  el.shapeBars.hidden = !scanned;
+
+  el.mWidth.textContent = p.faceWidthMm ? `${p.faceWidthMm} mm` : '–';
+  el.mPd.textContent = p.pdMm ? `${p.pdMm} mm` : '–';
+  el.mFrame.textContent = p.faceWidthMm ? `${p.faceWidthMm - 9}–${p.faceWidthMm + 1} mm` : '–';
+}
+
+function onManualChange() {
+  const shape = el.manualShape.value || null;
+  const w = parseInt(el.manualWidth.value, 10);
+  const faceWidthMm = Number.isFinite(w) && w >= 100 && w <= 180 ? w : null;
+  const prev = state.profile ?? {};
+  const shapeChanged = shape !== (prev.shape ?? null);
+  setProfile({
+    ...prev,
+    shape,
+    faceWidthMm,
+    source: shapeChanged ? 'manual' : prev.source ?? 'manual',
+  });
+}
+
+// ---------- Preferences ----------
+
+function renderPrefs() {
+  const b = state.prefs.budgetMax;
+  el.budget.value = b ?? 300;
+  el.budgetLabel.textContent = b == null ? 'Any' : `$${b}`;
+  el.budgetChips.querySelectorAll('button').forEach((btn) => {
+    const v = Number(btn.dataset.b);
+    btn.classList.toggle('on', (b == null && v === 300) || v === b);
+  });
+  el.prefType.value = state.prefs.type;
+  el.prefMaterial.value = state.prefs.material;
+  el.prefSort.value = state.prefs.sort;
+  el.prefHideAvoid.checked = !!state.prefs.hideAvoid;
+}
+
+function updatePrefs(patch) {
+  state.prefs = { ...state.prefs, ...patch };
+  store.savePrefs(state.prefs);
+  renderPrefs();
+  renderResults();
+}
+
+// ---------- Results ----------
+
+function similarUrl(f) {
+  const parts = [STYLE_LABEL[f.style], f.colorName, f.material === 'mixed' ? '' : f.material,
+    f.type === 'sunglasses' ? 'sunglasses' : 'eyeglasses frames', `${f.lensWidth}-${f.bridge}`];
+  if (state.prefs.budgetMax != null) parts.push(`under $${state.prefs.budgetMax}`);
+  const q = parts.filter(Boolean).join(' ');
+  return `https://www.google.com/search?tbm=shop&q=${encodeURIComponent(q)}`;
+}
+
+function renderResults() {
+  const ranked = rankFrames(CATALOG, state.profile, state.prefs);
+  state.lastRanked = ranked;
+  const favSet = new Set(state.favorites);
+  el.matchCount.textContent = `(${ranked.length})`;
+  el.favCount.textContent = state.favorites.length ? `(${state.favorites.length})` : '';
+
+  const list = state.tab === 'favorites'
+    ? rankFrames(CATALOG, state.profile, { sort: state.prefs.sort }).filter((r) => favSet.has(r.frame.id))
+    : ranked;
+
+  el.results.innerHTML = '';
+  if (!list.length) {
+    el.results.innerHTML = state.tab === 'favorites'
+      ? '<div class="empty">Nothing saved yet. Tap ♡ on any frame to save it here.</div>'
+      : '<div class="empty">No frames match these filters. Try raising your budget.</div>';
+    return;
+  }
+
+  const hasProfile = !!(state.profile?.shape || state.profile?.faceWidthMm);
+  const frag = document.createDocumentFragment();
+  for (const r of list) {
+    const f = r.frame;
+    const node = el.cardTpl.content.firstElementChild.cloneNode(true);
+    node.dataset.id = f.id;
+    node.classList.toggle('active', f.id === state.tryOnId);
+    node.querySelector('.thumb').src = frameThumb(f);
+    node.querySelector('.thumb').alt = `${f.name} ${STYLE_LABEL[f.style]} frame in ${f.colorName}`;
+    node.querySelector('.fc-name').textContent = f.name;
+    node.querySelector('.fc-brand').textContent = f.brand;
+    node.querySelector('.fc-price').textContent = `$${f.price}`;
+    node.querySelector('.fc-meta').textContent =
+      `${STYLE_LABEL[f.style]} · ${f.colorName} · ${f.lensWidth}-${f.bridge}-${f.temple} · ${sizeLabel(f)} (${totalWidth(f)}mm)`;
+
+    const score = node.querySelector('.fc-score');
+    if (hasProfile) {
+      score.querySelector('.bar div').style.width = `${r.score}%`;
+      score.querySelector('span').textContent = `${r.score}% match`;
+    } else {
+      score.hidden = true;
+    }
+    const ul = node.querySelector('.fc-reasons');
+    for (const reason of r.reasons) {
+      const li = document.createElement('li');
+      li.textContent = reason.text;
+      if (!reason.good) li.className = 'bad';
+      ul.append(li);
+    }
+
+    const fav = node.querySelector('.fav');
+    const on = favSet.has(f.id);
+    fav.classList.toggle('on', on);
+    fav.textContent = on ? '♥' : '♡';
+    fav.setAttribute('aria-label', on ? `Remove ${f.name} from saved` : `Save ${f.name}`);
+
+    node.querySelector('.similar').href = similarUrl(f);
+    frag.append(node);
+  }
+  el.results.append(frag);
+}
+
+function setTryOn(id) {
+  state.tryOnId = id;
+  state.pose = null;
+  const f = id && CATALOG.find((x) => x.id === id);
+  el.tryonBar.hidden = !f;
+  if (f) el.tryonName.textContent = `${f.brand} ${f.name} · $${f.price}`;
+  el.results.querySelectorAll('.frame-card').forEach((c) => c.classList.toggle('active', c.dataset.id === id));
+  if (f && !state.mode) showMsg('Start your camera or upload a photo to see these on your face.', 4000);
+  if (state.mode === 'photo') render();
+}
+
+function stepTryOn(dir) {
+  const ids = (state.tab === 'favorites'
+    ? state.favorites
+    : state.lastRanked.map((r) => r.frame.id));
+  if (!ids.length) return;
+  const i = ids.indexOf(state.tryOnId);
+  const next = ids[(i + dir + ids.length) % ids.length];
+  setTryOn(next);
+  el.results.querySelector(`[data-id="${next}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function snapshot() {
+  const a = document.createElement('a');
+  const f = CATALOG.find((x) => x.id === state.tryOnId);
+  a.download = `tryon-${f ? f.id : 'frame'}.png`;
+  a.href = el.canvas.toDataURL('image/png');
+  a.click();
+}
+
+// ---------- Events ----------
+
+el.btnCamera.addEventListener('click', startCamera);
+el.fileInput.addEventListener('change', (e) => { loadPhoto(e.target.files?.[0]); e.target.value = ''; });
+el.btnScan.addEventListener('click', startScan);
+el.btnClearTry.addEventListener('click', () => setTryOn(null));
+el.btnPrevTry.addEventListener('click', () => stepTryOn(-1));
+el.btnNextTry.addEventListener('click', () => stepTryOn(1));
+el.btnSnap.addEventListener('click', snapshot);
+
+el.manualShape.addEventListener('change', onManualChange);
+el.manualWidth.addEventListener('change', onManualChange);
+
+el.budget.addEventListener('input', () => {
+  const v = Number(el.budget.value);
+  updatePrefs({ budgetMax: v >= 300 ? null : v });
+});
+el.budgetChips.addEventListener('click', (e) => {
+  const v = Number(e.target.dataset?.b);
+  if (v) updatePrefs({ budgetMax: v >= 300 ? null : v });
+});
+el.prefType.addEventListener('change', () => updatePrefs({ type: el.prefType.value }));
+el.prefMaterial.addEventListener('change', () => updatePrefs({ material: el.prefMaterial.value }));
+el.prefSort.addEventListener('change', () => updatePrefs({ sort: el.prefSort.value }));
+el.prefHideAvoid.addEventListener('change', () => updatePrefs({ hideAvoid: el.prefHideAvoid.checked }));
+
+for (const tab of [el.tabMatches, el.tabFavorites]) {
+  tab.addEventListener('click', () => {
+    state.tab = tab.dataset.tab;
+    el.tabMatches.classList.toggle('active', state.tab === 'matches');
+    el.tabFavorites.classList.toggle('active', state.tab === 'favorites');
+    renderResults();
+  });
+}
+
+el.results.addEventListener('click', (e) => {
+  const card = e.target.closest('.frame-card');
+  if (!card) return;
+  const id = card.dataset.id;
+  if (e.target.closest('.fav')) {
+    state.favorites = store.toggleFavorite(id);
+    renderResults();
+  } else if (e.target.closest('.try')) {
+    setTryOn(state.tryOnId === id ? null : id);
+  }
+});
+
+// ---------- Init ----------
+
+renderProfile();
+renderPrefs();
+renderResults();
+
+if (!navigator.mediaDevices?.getUserMedia) {
+  el.btnCamera.disabled = true;
+  el.btnCamera.title = 'Camera needs HTTPS (or localhost) and a supported browser';
+}

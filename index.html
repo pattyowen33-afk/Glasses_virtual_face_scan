@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FrameFinder</title>
+  <meta name="description" content="Scan your face, find glasses that fit your face shape and budget across brands, and try them on virtually." />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 48 24" aria-hidden="true"><circle cx="11" cy="12" r="8"/><circle cx="37" cy="12" r="8"/><path d="M19 11 q5 -4 10 0"/></svg>
+      <span>FrameFinder</span>
+    </div>
+    <p class="tagline">Scan once. Compare frames from every brand.</p>
+  </header>
+
+  <main class="layout">
+    <!-- Left: camera / photo stage -->
+    <section class="stage-col">
+      <div class="stage" id="stage">
+        <video id="video" playsinline muted hidden></video>
+        <canvas id="canvas"></canvas>
+        <div class="stage-empty" id="stageEmpty">
+          <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="26" r="14"/><path d="M10 58c3-12 12-18 22-18s19 6 22 18"/></svg>
+          <p>Start your camera or upload a straight-on photo.<br/><small>Everything runs in your browser. Nothing is uploaded.</small></p>
+        </div>
+        <div class="stage-msg" id="stageMsg" hidden></div>
+        <div class="scan-progress" id="scanProgress" hidden><div></div></div>
+      </div>
+
+      <div class="stage-actions">
+        <button class="btn primary" id="btnCamera">Start camera</button>
+        <label class="btn">
+          Upload photo
+          <input type="file" id="fileInput" accept="image/*" hidden />
+        </label>
+        <button class="btn accent" id="btnScan" disabled>Scan my face</button>
+      </div>
+      <div class="tryon-bar" id="tryonBar" hidden>
+        <span>Trying on <strong id="tryonName"></strong></span>
+        <button class="btn small" id="btnPrevTry" aria-label="Previous frame">‹</button>
+        <button class="btn small" id="btnNextTry" aria-label="Next frame">›</button>
+        <button class="btn small" id="btnSnap">Save photo</button>
+        <button class="btn small ghost" id="btnClearTry">Remove</button>
+      </div>
+      <p class="tips">Tips: face the camera straight on, good front lighting, hair off your forehead, glasses off.</p>
+    </section>
+
+    <!-- Right: profile, preferences, results -->
+    <section class="panel-col">
+      <div class="card" id="profileCard">
+        <h2>1 · Your face</h2>
+        <div id="profileEmpty" class="muted">No scan yet. Scan your face, or set it yourself below.</div>
+        <div id="profileResult" hidden>
+          <div class="shape-head">
+            <div>
+              <div class="eyebrow">Detected face shape</div>
+              <div class="shape-name" id="shapeName">–</div>
+            </div>
+            <div class="confidence" id="shapeConfidence"></div>
+          </div>
+          <p class="muted" id="shapeDesc"></p>
+          <div class="shape-bars" id="shapeBars"></div>
+          <dl class="measures">
+            <div><dt>Face width</dt><dd id="mWidth">–</dd></div>
+            <div><dt>Pupil distance (est.)</dt><dd id="mPd">–</dd></div>
+            <div><dt>Best frame width</dt><dd id="mFrame">–</dd></div>
+          </dl>
+        </div>
+        <details class="manual" id="manualBox">
+          <summary>Adjust or enter manually</summary>
+          <div class="manual-grid">
+            <label>Face shape
+              <select id="manualShape">
+                <option value="">Unknown</option>
+                <option value="oval">Oval</option>
+                <option value="round">Round</option>
+                <option value="square">Square</option>
+                <option value="heart">Heart</option>
+                <option value="oblong">Oblong</option>
+                <option value="diamond">Diamond</option>
+              </select>
+            </label>
+            <label>Face width (mm)
+              <input type="number" id="manualWidth" min="100" max="180" step="1" placeholder="e.g. 138" />
+            </label>
+          </div>
+          <p class="muted small">Know a pair that fits? Add up the numbers on the arm (e.g. 52-18-145 → 52×2 + 18 + 12 ≈ 134mm), then add ~4mm.</p>
+        </details>
+      </div>
+
+      <div class="card">
+        <h2>2 · Budget &amp; preferences</h2>
+        <div class="budget">
+          <div class="budget-head">
+            <span>Max budget</span>
+            <strong id="budgetLabel">Any</strong>
+          </div>
+          <input type="range" id="budget" min="20" max="300" step="5" value="300" />
+          <div class="chips" id="budgetChips">
+            <button data-b="50">≤ $50</button>
+            <button data-b="100">≤ $100</button>
+            <button data-b="200">≤ $200</button>
+            <button data-b="300">Any</button>
+          </div>
+        </div>
+        <div class="pref-grid">
+          <label>Type
+            <select id="prefType">
+              <option value="all">All</option>
+              <option value="eyeglasses">Eyeglasses</option>
+              <option value="sunglasses">Sunglasses</option>
+            </select>
+          </label>
+          <label>Material
+            <select id="prefMaterial">
+              <option value="all">Any</option>
+              <option value="acetate">Acetate (plastic)</option>
+              <option value="metal">Metal</option>
+              <option value="titanium">Titanium</option>
+              <option value="mixed">Mixed</option>
+            </select>
+          </label>
+          <label>Sort
+            <select id="prefSort">
+              <option value="match">Best match</option>
+              <option value="price-asc">Price: low to high</option>
+              <option value="price-desc">Price: high to low</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" id="prefHideAvoid" /> Hide styles that don't suit my face shape</label>
+      </div>
+
+      <div class="card">
+        <div class="tabs" role="tablist">
+          <button role="tab" class="tab active" data-tab="matches" id="tabMatches">3 · Matches <span class="count" id="matchCount"></span></button>
+          <button role="tab" class="tab" data-tab="favorites" id="tabFavorites">♥ Saved <span class="count" id="favCount"></span></button>
+        </div>
+        <div id="results" class="grid"></div>
+        <p class="muted small disclaimer">Catalog is sample data for the prototype. Prices and brands are placeholders. "Find similar" searches real stores for the same style, size and budget.</p>
+      </div>
+    </section>
+  </main>
+
+  <template id="cardTpl">
+    <article class="frame-card">
+      <button class="fav" aria-label="Save">♡</button>
+      <img class="thumb" alt="" />
+      <div class="fc-body">
+        <div class="fc-top">
+          <div>
+            <div class="fc-name"></div>
+            <div class="fc-brand muted small"></div>
+          </div>
+          <div class="fc-price"></div>
+        </div>
+        <div class="fc-meta small muted"></div>
+        <div class="fc-score"><div class="bar"><div></div></div><span></span></div>
+        <ul class="fc-reasons small"></ul>
+        <div class="fc-actions">
+          <button class="btn small primary try">Try on</button>
+          <a class="btn small ghost similar" target="_blank" rel="noopener">Find similar ↗</a>
+        </div>
+      </div>
+    </article>
+  </template>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
