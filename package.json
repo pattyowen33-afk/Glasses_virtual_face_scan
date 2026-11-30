@@ -6,6 +6,11 @@
   "description": "Scan your face, get glasses recommendations across brands by face shape, size and budget, and try them on virtually.",
   "scripts": {
     "start": "python3 -m http.server 8000",
-    "test": "node --test"
+    "test": "node --test",
+    "build:artifact": "node scripts/build-artifact.mjs"
+  },
+  "devDependencies": {
+    "@mediapipe/tasks-vision": "^0.10.14",
+    "esbuild": "^0.24.0"
   }
 }

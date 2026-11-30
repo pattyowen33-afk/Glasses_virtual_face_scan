@@ -29,6 +29,10 @@ npm start            # = python3 -m http.server 8000
 
 Then open http://localhost:8000. You need an internet connection the first time, because the face model loads from a CDN.
 
+### Hosted version (phone)
+
+`npm install && npm run build:artifact` packs the app into `dist/` as one self-contained page plus the scanner's files, for hosts that only allow a few CDNs, such as a claude.ai artifact. In that mode the live camera is replaced by **Take a selfie**, which uses the phone's camera app.
+
 Tests (Node 20+):
 
 ```bash

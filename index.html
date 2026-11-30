@@ -32,10 +32,11 @@
 
       <div class="stage-actions">
         <button class="btn primary" id="btnCamera">Start camera</button>
-        <label class="btn">
-          Upload photo
-          <input type="file" id="fileInput" accept="image/*" hidden />
+        <label class="btn primary" id="btnSelfie" hidden>
+          Take a selfie
+          <input type="file" id="selfieInput" accept="image/*" capture="user" hidden />
         </label>
+        <label class="btn" id="uploadLabel">Upload photo<input type="file" id="fileInput" accept="image/*" hidden /></label>
         <button class="btn accent" id="btnScan" disabled>Scan my face</button>
       </div>
       <div class="tryon-bar" id="tryonBar" hidden>

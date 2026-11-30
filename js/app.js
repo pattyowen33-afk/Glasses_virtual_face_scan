@@ -9,11 +9,16 @@ import { parseSizes, inferStyle, inferType, inferColor, inferMaterial, parsePric
 const VISION_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 const SCAN_SAMPLES = 40;
+// Set by scripts/build-artifact.mjs when the app is published as a hosted
+// page: the scanner's wasm and model are served next to the page.
+const HOSTED = window.FRAMEFINDER_HOSTED || null;
+const localUrl = (f) => new URL(f, location.href).href;
 
 const $ = (id) => document.getElementById(id);
 const el = {
   video: $('video'), canvas: $('canvas'), stageEmpty: $('stageEmpty'), stageMsg: $('stageMsg'),
   scanProgress: $('scanProgress'), btnCamera: $('btnCamera'), fileInput: $('fileInput'), btnScan: $('btnScan'),
+  selfieInput: $('selfieInput'), btnSelfie: $('btnSelfie'), uploadLabel: $('uploadLabel'),
   tryonBar: $('tryonBar'), tryonName: $('tryonName'), btnClearTry: $('btnClearTry'), btnSnap: $('btnSnap'),
   btnPrevTry: $('btnPrevTry'), btnNextTry: $('btnNextTry'),
   profileEmpty: $('profileEmpty'), profileResult: $('profileResult'), shapeName: $('shapeName'),
@@ -64,15 +69,30 @@ const findFrame = (id) => state.customFrames.find((f) => f.id === id) || state.c
 
 // ---------- Face landmarker ----------
 
+async function fetchBase64(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Could not load ${url}: HTTP ${res.status}`);
+  const bin = atob((await res.text()).trim());
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
 let loadingPromise = null;
 async function getLandmarker(runningMode) {
   if (!loadingPromise) {
     loadingPromise = (async () => {
       showMsg('Loading face scanner…');
       const { FaceLandmarker, FilesetResolver } = await import(VISION_URL);
-      const fileset = await FilesetResolver.forVisionTasks(`${VISION_URL}/wasm`);
+      const fileset = HOSTED
+        ? { wasmLoaderPath: `${VISION_URL}/wasm/vision_wasm_internal.js`, wasmBinaryPath: localUrl(HOSTED.wasm) }
+        : await FilesetResolver.forVisionTasks(`${VISION_URL}/wasm`);
+      // Hosted pages can't serve binary files, so the model ships as base64 text.
+      const model = HOSTED
+        ? { modelAssetBuffer: await fetchBase64(localUrl(HOSTED.modelBase64)) }
+        : { modelAssetPath: MODEL_URL };
       const opts = (delegate) => ({
-        baseOptions: { modelAssetPath: MODEL_URL, delegate },
+        baseOptions: { ...model, delegate },
         runningMode,
         numFaces: 1,
         outputFaceBlendshapes: false,
@@ -581,10 +601,20 @@ function stepTryOn(dir) {
   el.results.querySelector(`[data-id="${next}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
-function snapshot() {
-  const a = document.createElement('a');
+let downloadsApi;
+async function snapshot() {
   const f = findFrame(state.tryOnId);
-  a.download = `tryon-${f ? f.id : 'frame'}.png`;
+  const filename = `tryon-${f ? f.id : 'frame'}.png`;
+  if (HOSTED) {
+    downloadsApi ??= (await window.claude?.use?.('downloads')) ?? null;
+    if (!downloadsApi) return showMsg('Saving isn\'t available here. Take a screenshot instead.', 4000);
+    const blob = await new Promise((r) => el.canvas.toBlob(r, 'image/png'));
+    try { await downloadsApi.save({ filename, data: blob }); }
+    catch (err) { if (err?.code !== 'declined') showMsg('Couldn\'t save the photo. Take a screenshot instead.', 4000); }
+    return;
+  }
+  const a = document.createElement('a');
+  a.download = filename;
   a.href = el.canvas.toDataURL('image/png');
   a.click();
 }
@@ -592,7 +622,9 @@ function snapshot() {
 // ---------- Events ----------
 
 el.btnCamera.addEventListener('click', startCamera);
-el.fileInput.addEventListener('change', (e) => { loadPhoto(e.target.files?.[0]); e.target.value = ''; });
+for (const input of [el.fileInput, el.selfieInput]) {
+  input.addEventListener('change', (e) => { loadPhoto(e.target.files?.[0]); e.target.value = ''; });
+}
 el.btnScan.addEventListener('click', startScan);
 el.btnClearTry.addEventListener('click', () => setTryOn(null));
 el.btnPrevTry.addEventListener('click', () => stepTryOn(-1));
@@ -705,9 +737,15 @@ function saveCustomFrame(e) {
   setTryOn(frame.id);
 }
 
-function deleteCustomFrame(id) {
+function deleteCustomFrame(id, btn) {
   const f = findFrame(id);
-  if (!f?.custom || !confirm(`Delete ${f.name}?`)) return;
+  if (!f?.custom) return;
+  if (btn.dataset.armed !== '1') {
+    btn.dataset.armed = '1';
+    btn.textContent = 'Delete?';
+    setTimeout(() => { if (btn.isConnected) { btn.dataset.armed = ''; btn.textContent = '🗑'; } }, 3000);
+    return;
+  }
   state.customFrames = state.customFrames.filter((x) => x.id !== id);
   store.saveCustomFrames(state.customFrames);
   if (state.favorites.includes(id)) state.favorites = store.toggleFavorite(id);
@@ -728,8 +766,12 @@ el.results.addEventListener('click', (e) => {
     renderResults();
   } else if (e.target.closest('.try')) {
     setTryOn(state.tryOnId === id ? null : id);
+    // On phones the photo is far above the cards; bring it into view.
+    if (state.tryOnId && state.mode && window.matchMedia('(max-width: 900px)').matches) {
+      $('stage').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   } else if (e.target.closest('.del')) {
-    deleteCustomFrame(id);
+    deleteCustomFrame(id, e.target.closest('.del'));
   }
 });
 
@@ -749,7 +791,13 @@ loadCatalog().then((c) => {
   renderResults();
 });
 
-if (!navigator.mediaDevices?.getUserMedia) {
+if (HOSTED) {
+  // Hosted pages can't use the live camera; a selfie from the phone's camera works instead.
+  el.btnCamera.hidden = true;
+  el.btnSelfie.hidden = false;
+  el.uploadLabel.firstChild.textContent = 'Choose photo';
+  el.stageEmpty.querySelector('p').firstChild.textContent = 'Take a selfie or choose a straight-on photo.';
+} else if (!navigator.mediaDevices?.getUserMedia) {
   el.btnCamera.disabled = true;
   el.btnCamera.title = 'Camera needs HTTPS (or localhost) and a supported browser';
 }
