@@ -797,7 +797,12 @@ if (HOSTED) {
   el.btnSelfie.hidden = false;
   el.uploadLabel.firstChild.textContent = 'Choose photo';
   el.stageEmpty.querySelector('p').firstChild.textContent = 'Take a selfie or choose a straight-on photo.';
-} else if (!navigator.mediaDevices?.getUserMedia) {
+} else if (window.matchMedia('(pointer: coarse)').matches) {
+  // Phones: offer a selfie too, in case camera permission is denied.
+  el.btnSelfie.hidden = false;
+  el.btnSelfie.classList.remove('primary');
+}
+if (!HOSTED && !navigator.mediaDevices?.getUserMedia) {
   el.btnCamera.disabled = true;
   el.btnCamera.title = 'Camera needs HTTPS (or localhost) and a supported browser';
 }
