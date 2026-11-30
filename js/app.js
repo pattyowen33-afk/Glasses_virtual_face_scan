@@ -3,6 +3,8 @@ import { drawFrameOnFace, frameThumb } from './frames.js';
 import { measure, summarize, SHAPES, SHAPE_INFO } from './faceShape.js';
 import { rankFrames, STYLE_LABEL } from './recommend.js';
 import * as store from './storage.js';
+import { shoppingGuide } from './guide.js';
+import { parseSizes, inferStyle, inferType, inferColor, inferMaterial, parsePrice, estimateLensHeight } from './feed/normalize.js';
 
 const VISION_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
@@ -22,7 +24,12 @@ const el = {
   prefType: $('prefType'), prefMaterial: $('prefMaterial'), prefSort: $('prefSort'), prefHideAvoid: $('prefHideAvoid'),
   results: $('results'), matchCount: $('matchCount'), favCount: $('favCount'),
   tabMatches: $('tabMatches'), tabFavorites: $('tabFavorites'), cardTpl: $('cardTpl'),
-  disclaimer: $('disclaimer'),
+  disclaimer: $('disclaimer'), prefShowSamples: $('prefShowSamples'), tabAdd: $('tabAdd'),
+  guideCard: $('guideCard'), guideGreat: $('guideGreat'), guideAvoid: $('guideAvoid'), guideAvoidRow: $('guideAvoidRow'),
+  guideSizeRow: $('guideSizeRow'), guideSizes: $('guideSizes'), guideSizeNote: $('guideSizeNote'), guideSearches: $('guideSearches'),
+  addForm: $('addForm'), addPaste: $('addPaste'), addParse: $('addParse'), addName: $('addName'), addBrand: $('addBrand'),
+  addPrice: $('addPrice'), addStyle: $('addStyle'), addSize: $('addSize'), addHeight: $('addHeight'), addColor: $('addColor'),
+  addType: $('addType'), addUrl: $('addUrl'), addStatus: $('addStatus'),
 };
 const ctx = el.canvas.getContext('2d');
 
@@ -41,13 +48,19 @@ const state = {
   tab: 'matches',
   favorites: store.loadFavorites(),
   profile: store.loadProfile(),   // { shape, faceWidthMm, pdMm, shapeScores, source }
-  prefs: { budgetMax: null, type: 'all', material: 'all', sort: 'match', hideAvoid: false, ...store.loadPrefs() },
+  prefs: { budgetMax: null, type: 'all', material: 'all', sort: 'match', hideAvoid: false, showSamples: true, ...store.loadPrefs() },
+  customFrames: store.loadCustomFrames(),
   lastRanked: [],
   catalog: CATALOG,
   catalogMeta: { isSample: true, sources: [] },
 };
 
-const findFrame = (id) => state.catalog.find((f) => f.id === id);
+// Frames you added yourself always come first; example frames are optional.
+function allFrames() {
+  const base = state.catalogMeta.isSample && !state.prefs.showSamples ? [] : state.catalog;
+  return [...state.customFrames, ...base];
+}
+const findFrame = (id) => state.customFrames.find((f) => f.id === id) || state.catalog.find((f) => f.id === id);
 
 // ---------- Face landmarker ----------
 
@@ -313,6 +326,7 @@ function setProfile(p) {
   state.profile = p;
   store.saveProfile(p);
   renderProfile();
+  renderGuide();
   renderResults();
 }
 
@@ -347,6 +361,32 @@ function renderProfile() {
   el.mFrame.textContent = p.faceWidthMm ? `${p.faceWidthMm - 9}–${p.faceWidthMm + 1} mm` : '–';
 }
 
+function renderGuide() {
+  const p = state.profile;
+  const g = shoppingGuide(p, state.prefs);
+  el.guideCard.hidden = !(g.shape || g.size);
+  if (el.guideCard.hidden) return;
+  const pills = (styles) => styles.map((s) => `<span>${STYLE_LABEL[s]}</span>`).join('');
+  el.guideGreat.innerHTML = g.great.length ? pills(g.great) : '<span>Set your face shape to see styles</span>';
+  el.guideAvoid.innerHTML = pills(g.avoid);
+  el.guideAvoidRow.hidden = !g.avoid.length;
+  el.guideSizeRow.hidden = !g.size;
+  if (g.size) {
+    el.guideSizes.innerHTML = g.size.sizes.map((x) => `<code>${x.label}</code>`).join(' ');
+    el.guideSizeNote.textContent = `Those are lens width and bridge in mm (the third number, temple length, matters less). Within ±2mm of these is fine. If a site lists "frame width", look for ${g.size.widthMin}–${g.size.widthMax} mm.`;
+  }
+  el.guideSearches.innerHTML = '';
+  for (const s of g.searches) {
+    const a = document.createElement('a');
+    a.className = 'btn small';
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.href = s.url;
+    a.textContent = s.store === 'Google Shopping' ? `${s.label} ↗` : `${s.store} ↗`;
+    el.guideSearches.append(a);
+  }
+}
+
 function onManualChange() {
   const shape = el.manualShape.value || null;
   const w = parseInt(el.manualWidth.value, 10);
@@ -375,12 +415,14 @@ function renderPrefs() {
   el.prefMaterial.value = state.prefs.material;
   el.prefSort.value = state.prefs.sort;
   el.prefHideAvoid.checked = !!state.prefs.hideAvoid;
+  el.prefShowSamples.checked = state.prefs.showSamples !== false;
 }
 
 function updatePrefs(patch) {
   state.prefs = { ...state.prefs, ...patch };
   store.savePrefs(state.prefs);
   renderPrefs();
+  renderGuide();
   renderResults();
 }
 
@@ -395,21 +437,27 @@ function similarUrl(f) {
 }
 
 function renderResults() {
-  const ranked = rankFrames(state.catalog, state.profile, state.prefs);
+  const adding = state.tab === 'add';
+  el.addForm.hidden = !adding;
+  el.results.hidden = adding;
+  const ranked = rankFrames(allFrames(), state.profile, state.prefs);
   state.lastRanked = ranked;
   const favSet = new Set(state.favorites);
   el.matchCount.textContent = `(${ranked.length})`;
   el.favCount.textContent = state.favorites.length ? `(${state.favorites.length})` : '';
 
   const list = state.tab === 'favorites'
-    ? rankFrames(state.catalog, state.profile, { sort: state.prefs.sort }).filter((r) => favSet.has(r.frame.id))
+    ? rankFrames([...state.customFrames, ...state.catalog], state.profile, { sort: state.prefs.sort }).filter((r) => favSet.has(r.frame.id))
     : ranked;
 
   el.results.innerHTML = '';
+  if (adding) return;
   if (!list.length) {
     el.results.innerHTML = state.tab === 'favorites'
       ? '<div class="empty">Nothing saved yet. Tap ♡ on any frame to save it here.</div>'
-      : '<div class="empty">No frames match these filters. Try raising your budget.</div>';
+      : state.prefs.showSamples === false && !state.customFrames.length
+        ? '<div class="empty">No frames yet. Use <strong>＋ Add a frame</strong> to add ones you find on store websites, or turn example frames back on.</div>'
+        : '<div class="empty">No frames match these filters. Try raising your budget.</div>';
     return;
   }
 
@@ -433,6 +481,14 @@ function renderResults() {
     }
     node.querySelector('.fc-name').textContent = f.name;
     node.querySelector('.fc-brand').textContent = f.brand;
+    if (f.custom) {
+      const tag = document.createElement('span');
+      tag.className = 'tag-mine';
+      tag.textContent = 'Added by you';
+      node.querySelector('.fc-brand').append(' ', tag);
+      node.querySelector('.del').hidden = false;
+      node.querySelector('.del').setAttribute('aria-label', `Delete ${f.name}`);
+    }
     const price = node.querySelector('.fc-price');
     price.textContent = money(f.price, f.currency);
     if (f.regularPrice > f.price) {
@@ -471,7 +527,7 @@ function renderResults() {
     const link = node.querySelector('.similar');
     if (f.url) {
       link.href = f.url;
-      link.textContent = 'View at store ↗';
+      link.textContent = f.custom ? 'Open listing ↗' : 'View at store ↗';
       link.rel = 'noopener sponsored';
     } else {
       link.href = similarUrl(f);
@@ -495,7 +551,7 @@ function money(amount, currency = 'USD') {
 function renderDisclaimer() {
   const m = state.catalogMeta;
   if (m.isSample) {
-    el.disclaimer.textContent = 'Showing sample frames (placeholder brands and prices). Import a real retailer feed with scripts/import-feed.js. "Find similar" searches real stores for the same style, size and budget.';
+    el.disclaimer.textContent = 'Example frames use made-up brands and prices, to give you ideas. "Find similar" searches real stores for the same style, size and budget. Frames you add yourself are saved in this browser.';
   } else {
     const when = m.generatedAt ? new Date(m.generatedAt).toLocaleDateString() : 'recently';
     const names = [...new Set(m.sources.map((s) => s.label))].join(', ');
@@ -516,7 +572,7 @@ function setTryOn(id) {
 
 function stepTryOn(dir) {
   const ids = (state.tab === 'favorites'
-    ? state.favorites
+    ? state.favorites.filter((id) => findFrame(id))
     : state.lastRanked.map((r) => r.frame.id));
   if (!ids.length) return;
   const i = ids.indexOf(state.tryOnId);
@@ -558,15 +614,110 @@ el.prefType.addEventListener('change', () => updatePrefs({ type: el.prefType.val
 el.prefMaterial.addEventListener('change', () => updatePrefs({ material: el.prefMaterial.value }));
 el.prefSort.addEventListener('change', () => updatePrefs({ sort: el.prefSort.value }));
 el.prefHideAvoid.addEventListener('change', () => updatePrefs({ hideAvoid: el.prefHideAvoid.checked }));
+el.prefShowSamples.addEventListener('change', () => updatePrefs({ showSamples: el.prefShowSamples.checked }));
 
-for (const tab of [el.tabMatches, el.tabFavorites]) {
-  tab.addEventListener('click', () => {
-    state.tab = tab.dataset.tab;
-    el.tabMatches.classList.toggle('active', state.tab === 'matches');
-    el.tabFavorites.classList.toggle('active', state.tab === 'favorites');
-    renderResults();
-  });
+function setTab(name) {
+  state.tab = name;
+  el.tabMatches.classList.toggle('active', name === 'matches');
+  el.tabFavorites.classList.toggle('active', name === 'favorites');
+  el.tabAdd.classList.toggle('active', name === 'add');
+  renderResults();
 }
+for (const tab of [el.tabMatches, el.tabFavorites, el.tabAdd]) {
+  tab.addEventListener('click', () => setTab(tab.dataset.tab));
+}
+
+// ---------- Add your own frame ----------
+
+function fillFromText() {
+  const text = el.addPaste.value.trim();
+  if (!text) return;
+  const url = (text.match(/https?:\/\/[^\s"'<>]+/) || [])[0];
+  const rest = url ? text.replace(url, ' ') : text;
+  const sizes = parseSizes(rest);
+  const style = inferStyle(rest);
+  const price = parsePrice((rest.match(/[$£€]\s?\d[\d,]*(?:\.\d{2})?|\d[\d,]*(?:\.\d{2})?\s?(?:USD|GBP|EUR|CAD|AUD)/) || [])[0]);
+  const firstLine = rest.split('\n').map((l) => l.trim()).find(Boolean) || '';
+  const name = firstLine.replace(/[$£€]\s?\d.*$/, '').replace(/\b\d{2}\s*[-□/]\s*\d{2}.*$/, '').replace(/\s+[-–|]\s*$/, '').trim().slice(0, 60);
+  const color = inferColor(rest);
+  const filled = [];
+  const set = (input, value, label) => { if (value != null && value !== '' && !Number.isNaN(value)) { input.value = value; filled.push(label); } };
+
+  set(el.addName, name, 'name');
+  if (url) {
+    set(el.addUrl, url, 'link');
+    try {
+      const host = new URL(url).hostname.replace(/^www\./, '').split('.')[0];
+      if (!el.addBrand.value) set(el.addBrand, host.charAt(0).toUpperCase() + host.slice(1), 'store');
+    } catch { /* ignore bad URL */ }
+  }
+  set(el.addPrice, Number.isFinite(price.amount) ? price.amount : null, 'price');
+  set(el.addStyle, style, 'style');
+  if (sizes.lensWidth && sizes.bridge) set(el.addSize, [sizes.lensWidth, sizes.bridge, sizes.temple].filter(Boolean).join('-'), 'size');
+  set(el.addHeight, sizes.lensHeight, 'lens height');
+  if (color.label !== 'Unknown') set(el.addColor, color.label, 'colour');
+  el.addType.value = inferType(rest);
+
+  const missing = [!el.addStyle.value && 'style', !el.addSize.value && 'size', !el.addPrice.value && 'price'].filter(Boolean);
+  el.addStatus.textContent = (filled.length ? `Filled in ${filled.join(', ')}.` : 'Couldn\'t find details in that text.')
+    + (missing.length ? ` Please add the ${missing.join(' and ')} yourself.` : ' Check it looks right, then save.');
+}
+
+function saveCustomFrame(e) {
+  e.preventDefault();
+  const sizes = parseSizes(el.addSize.value);
+  const style = el.addStyle.value;
+  const sizeKnown = !!(sizes.lensWidth && sizes.bridge);
+  if (el.addSize.value.trim() && !sizeKnown) {
+    el.addStatus.textContent = 'Size should look like 52-18-145 (lens-bridge-temple). Leave it blank if you don\'t know it.';
+    el.addSize.focus();
+    return;
+  }
+  const lensWidth = sizes.lensWidth ?? 52;
+  const height = parseFloat(el.addHeight.value);
+  const colorText = el.addColor.value.trim();
+  const color = inferColor(colorText);
+  const frame = {
+    id: `my-${Date.now().toString(36)}`,
+    custom: true,
+    name: el.addName.value.trim(),
+    brand: el.addBrand.value.trim() || 'My find',
+    price: Math.round(parseFloat(el.addPrice.value) * 100) / 100,
+    currency: 'USD',
+    style,
+    type: el.addType.value,
+    material: inferMaterial(`${el.addPaste.value} ${el.addName.value}`),
+    color: color.hex,
+    colorName: colorText || 'Unknown',
+    lensWidth,
+    bridge: sizes.bridge ?? 18,
+    temple: sizes.temple ?? null,
+    lensHeight: Number.isFinite(height) ? height : estimateLensHeight(style, lensWidth),
+    sizeKnown,
+    url: el.addUrl.value.trim() || null,
+  };
+  state.customFrames = [frame, ...state.customFrames];
+  store.saveCustomFrames(state.customFrames);
+  if (!state.favorites.includes(frame.id)) state.favorites = store.toggleFavorite(frame.id);
+  el.addForm.reset();
+  el.addStatus.textContent = '';
+  setTab('favorites');
+  setTryOn(frame.id);
+}
+
+function deleteCustomFrame(id) {
+  const f = findFrame(id);
+  if (!f?.custom || !confirm(`Delete ${f.name}?`)) return;
+  state.customFrames = state.customFrames.filter((x) => x.id !== id);
+  store.saveCustomFrames(state.customFrames);
+  if (state.favorites.includes(id)) state.favorites = store.toggleFavorite(id);
+  if (state.tryOnId === id) setTryOn(null);
+  renderResults();
+}
+
+el.addParse.addEventListener('click', fillFromText);
+el.addPaste.addEventListener('paste', () => setTimeout(fillFromText, 0));
+el.addForm.addEventListener('submit', saveCustomFrame);
 
 el.results.addEventListener('click', (e) => {
   const card = e.target.closest('.frame-card');
@@ -577,12 +728,15 @@ el.results.addEventListener('click', (e) => {
     renderResults();
   } else if (e.target.closest('.try')) {
     setTryOn(state.tryOnId === id ? null : id);
+  } else if (e.target.closest('.del')) {
+    deleteCustomFrame(id);
   }
 });
 
 // ---------- Init ----------
 
 renderProfile();
+renderGuide();
 renderPrefs();
 renderResults();
 renderDisclaimer();

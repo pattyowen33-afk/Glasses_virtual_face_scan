@@ -35,3 +35,7 @@ export const savePrefs = (p) => write(PREFS, p);
 
 export const loadProfile = () => read(PROFILE, null);
 export const saveProfile = (p) => write(PROFILE, p);
+
+const CUSTOM = 'gfs.customFrames';
+export const loadCustomFrames = () => read(CUSTOM, []);
+export const saveCustomFrames = (frames) => write(CUSTOM, frames);

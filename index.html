@@ -91,6 +91,28 @@
         </details>
       </div>
 
+      <div class="card guide" id="guideCard" hidden>
+        <h2>What to look for when you shop</h2>
+        <div class="guide-row">
+          <div class="eyebrow">Styles that suit you</div>
+          <div class="pills good" id="guideGreat"></div>
+        </div>
+        <div class="guide-row" id="guideAvoidRow">
+          <div class="eyebrow">Probably skip</div>
+          <div class="pills bad" id="guideAvoid"></div>
+        </div>
+        <div class="guide-row" id="guideSizeRow">
+          <div class="eyebrow">Your size</div>
+          <p class="guide-size">Look for these numbers on the listing: <span id="guideSizes"></span></p>
+          <p class="muted small" id="guideSizeNote"></p>
+        </div>
+        <div class="guide-row">
+          <div class="eyebrow">Search real stores</div>
+          <div class="search-links" id="guideSearches"></div>
+          <p class="muted small">Found one you like? Use the <strong>＋ Add a frame</strong> tab below to check how well it suits you and try it on.</p>
+        </div>
+      </div>
+
       <div class="card">
         <h2>2 · Budget &amp; preferences</h2>
         <div class="budget">
@@ -132,14 +154,48 @@
           </label>
         </div>
         <label class="check"><input type="checkbox" id="prefHideAvoid" /> Hide styles that don't suit my face shape</label>
+        <label class="check"><input type="checkbox" id="prefShowSamples" checked /> Include example frames (made-up brands, for ideas)</label>
       </div>
 
       <div class="card">
         <div class="tabs" role="tablist">
           <button role="tab" class="tab active" data-tab="matches" id="tabMatches">3 · Matches <span class="count" id="matchCount"></span></button>
           <button role="tab" class="tab" data-tab="favorites" id="tabFavorites">♥ Saved <span class="count" id="favCount"></span></button>
+          <button role="tab" class="tab" data-tab="add" id="tabAdd">＋ Add a frame</button>
         </div>
         <div id="results" class="grid"></div>
+        <form id="addForm" class="add-form" hidden autocomplete="off">
+          <p class="muted small">Found a frame on any store's website? Copy the product name and details (or the whole description) and paste them here. The app fills in what it can. Check the fields, then save.</p>
+          <textarea id="addPaste" rows="4" placeholder="e.g.  Marlow Square Glasses – Tortoise  $95  Size: 52-18-145  Lens height 42mm  https://store.com/marlow"></textarea>
+          <button type="button" class="btn small" id="addParse">Fill in from text</button>
+          <div class="add-grid">
+            <label>Name <input id="addName" required placeholder="Marlow" /></label>
+            <label>Brand / store <input id="addBrand" placeholder="Zenni" /></label>
+            <label>Price ($) <input id="addPrice" type="number" min="0" step="0.01" required /></label>
+            <label>Style
+              <select id="addStyle" required>
+                <option value="">Choose…</option>
+                <option value="rectangle">Rectangle</option><option value="square">Square</option>
+                <option value="round">Round</option><option value="oval">Oval</option>
+                <option value="wayfarer">Wayfarer</option><option value="cat-eye">Cat-eye</option>
+                <option value="aviator">Aviator</option><option value="browline">Browline</option>
+                <option value="geometric">Geometric</option><option value="oversized">Oversized</option>
+              </select>
+            </label>
+            <label>Size (lens-bridge-temple) <input id="addSize" placeholder="52-18-145" /></label>
+            <label>Lens height (mm, optional) <input id="addHeight" type="number" min="20" max="65" /></label>
+            <label>Colour <input id="addColor" placeholder="Tortoise" /></label>
+            <label>Type
+              <select id="addType"><option value="eyeglasses">Eyeglasses</option><option value="sunglasses">Sunglasses</option></select>
+            </label>
+            <label class="wide">Link <input id="addUrl" type="url" placeholder="https://…" /></label>
+          </div>
+          <p class="muted small">The size is printed on the listing (often under "Measurements" or "Frame size") and on the inside of the arm, e.g. 52-18-145.</p>
+          <div class="add-actions">
+            <button type="submit" class="btn primary">Save frame</button>
+            <span class="muted small" id="addStatus"></span>
+          </div>
+        </form>
         <p class="muted small disclaimer" id="disclaimer"></p>
       </div>
     </section>
@@ -163,6 +219,7 @@
         <div class="fc-actions">
           <button class="btn small primary try">Try on</button>
           <a class="btn small ghost similar" target="_blank" rel="noopener">Find similar ↗</a>
+          <button class="btn small ghost del" hidden aria-label="Delete">🗑</button>
         </div>
       </div>
     </article>

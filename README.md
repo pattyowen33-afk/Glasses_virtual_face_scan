@@ -14,6 +14,8 @@ Most virtual try-ons only cover one retailer's own frames. FrameFinder scans you
 - **Face shape**: a soft classification with a percentage for each shape. You can override it or enter values yourself.
 - **Budget and filters**: max price slider, eyeglasses/sunglasses, material, sort, and an option to hide styles that don't suit you.
 - **Virtual try-on**: any frame in the catalog is drawn at true scale on your face, live or on your photo. Step through frames with ‹ › and save a snapshot.
+- **Shopping guide**: after a scan, shows the styles that suit you, styles to skip, the exact size numbers to look for on any listing (e.g. `52-18`), and one-tap searches at Google Shopping, Zenni, EyeBuyDirect, Warby Parker and GlassesUSA within your budget.
+- **Add frames you find**: paste a product's title and details from any store, and the app fills in style, size, price, colour and link. The frame is then scored against your face and can be tried on. Saved in your browser.
 - **Favorites**: saved in your browser (localStorage).
 - **Find similar**: opens a shopping search for the same style, size and budget at real stores.
 
@@ -33,9 +35,9 @@ Tests (Node 20+):
 npm test
 ```
 
-## Loading real frames from retailer feeds
+## Loading real frames from retailer feeds (optional)
 
-The app shows built-in sample frames until a `data/catalog.json` exists. To build one, import one or more product feeds:
+For personal use you don't need this: use the shopping guide and **＋ Add a frame**. Feeds are for turning this into a public site. The app shows built-in sample frames until a `data/catalog.json` exists. To build one, import one or more product feeds:
 
 ```bash
 node scripts/import-feed.js path/or/url/to/feed.xml
@@ -78,6 +80,7 @@ Test fixtures in `test/fixtures/` show each supported format.
 | `js/app.js` | Camera/photo handling, scanning, rendering, UI wiring |
 | `js/faceShape.js` | Landmark measurements → mm, face-shape classifier |
 | `js/recommend.js` | Style guide per face shape, size fit, filtering and ranking |
+| `js/guide.js` | "What to look for" guide: ideal sizes and store searches |
 | `js/frames.js` | Draws every frame style in mm (thumbnails and try-on) |
 | `js/catalog.js` | Built-in sample catalog + loader for `data/catalog.json` |
 | `js/feed/normalize.js` | Turns any feed's product into a frame: style, size, material, colour, price |

@@ -188,6 +188,10 @@ const HEIGHT_RATIO = {
   aviator: 0.86, browline: 0.8, geometric: 0.86, oversized: 0.9,
 };
 
+export function estimateLensHeight(style, lensWidth) {
+  return Math.round(lensWidth * (HEIGHT_RATIO[style] ?? 0.8));
+}
+
 // ---------- filtering ----------
 
 const NOT_FRAMES = /\b(?:cases?|cloths?|cleaners?|cleaning|sprays?|contacts?|contact lens(?:es)?|solution|gift ?cards?|chains?|straps?|cords?|lanyards?|kits?|insurance|warranty|repair|replacement lens(?:es)?|clip[\s-]?ons?|readers? pouch|pouch|accessor(?:y|ies)|eye ?drops?|vitamins?|goggles?|ski|swim|safety glasses|frames? for (?:photos?|pictures?)|picture frames?|photo frames?)\b/i;
@@ -241,7 +245,7 @@ export function normalizeProduct(flat, options = {}) {
   // Fill in drawing dimensions if missing so try-on still works.
   const lensWidth = sizes.lensWidth ?? 52;
   const bridge = sizes.bridge ?? 18;
-  const lensHeight = sizes.lensHeight ?? Math.round(lensWidth * (HEIGHT_RATIO[style] ?? 0.8));
+  const lensHeight = sizes.lensHeight ?? estimateLensHeight(style, lensWidth);
 
   const brand = stripHtml(options.brand || f.brand || 'Unknown brand');
   const color = inferColor(f.color, title, tags);
