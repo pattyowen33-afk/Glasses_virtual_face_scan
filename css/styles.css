@@ -159,6 +159,8 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .frame-card.active { outline: 2px solid var(--accent); outline-offset: -1px; }
 .frame-card .thumb { width: 100%; aspect-ratio: 240 / 110; object-fit: contain; background: linear-gradient(#f2efe9, #e9e5dd); padding: 8px; }
 @media (prefers-color-scheme: dark) { .frame-card .thumb { background: linear-gradient(#d8d4cc, #c9c4ba); } }
+.frame-card .thumb.photo { background: #fff; padding: 0; object-fit: contain; }
+.fc-price .was { color: var(--muted); font-weight: 500; font-size: .85rem; }
 .fav {
   position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; border-radius: 50%;
   border: 0; background: rgba(255,255,255,.85); font-size: 1.1rem; cursor: pointer; color: #b3412f; line-height: 1;

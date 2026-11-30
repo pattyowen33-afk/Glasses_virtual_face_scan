@@ -33,6 +33,43 @@ Tests (Node 20+):
 npm test
 ```
 
+## Loading real frames from retailer feeds
+
+The app shows built-in sample frames until a `data/catalog.json` exists. To build one, import one or more product feeds:
+
+```bash
+node scripts/import-feed.js path/or/url/to/feed.xml
+node scripts/import-feed.js second-retailer.csv.gz --merge
+```
+
+Then reload the app. The catalog shows real prices, product photos and **View at store** links (your affiliate tracking links, if the feed has them). Run the import again whenever you want fresh prices, and commit `data/catalog.json` when you deploy.
+
+### Where feeds come from
+
+Eyewear retailers share their product catalogs through **affiliate networks**. You sign up as a publisher (free), apply to each retailer's program, and once approved you can download its product feed. You then earn a commission on sales you refer, which is also how this app can make money.
+
+| Network | Where the feed is |
+|---|---|
+| CJ Affiliate | Links → Product Catalogs / Product Feed (FTP or download) |
+| Impact | Content → Catalogs (CSV/XML, or API) |
+| Awin | Toolbox → Create-a-Feed (CSV/XML) |
+| Rakuten Advertising | Product Feeds / Links → Product Search (FTP) |
+| ShareASale | Tools → Datafeed |
+
+Most eyewear brands are on at least one of these. Search each network's advertiser directory for "eyewear", "glasses" or "optical". Only import feeds you're approved to use, and follow each program's rules about how prices and images are shown.
+
+### What the importer handles
+
+- **Formats:** Google Merchant Center XML/TSV (most networks can export this), network XML (e.g. CJ's `<product><buy-url>`), CSV/TSV/pipe files with any common column names, Shopify `products.json`, and `.gz` files. It auto-detects the format, reads local files or URLs, and `--merge` combines feeds.
+- **Frame size** is pulled from titles, descriptions and columns: `52-18-145`, `52□18 145`, `52/18/145`, "Lens width: 52 mm", "Frame width 138 mm". Frames without a listed size are kept but marked "Seller doesn't list frame size" and ranked a little lower. Use `--require-size` to drop them.
+- **Style** (cat-eye, aviator, round…) is inferred from the title, tags, category, then description. Phrases like "perfect for round faces" are ignored, so they aren't mistaken for the frame's shape. Products with no recognizable style are skipped and reported. Use `--default-style` to keep them.
+- **Filtered out:** cases, cloths, cleaners, gift cards, contacts and other accessories, plus out-of-stock items.
+- Sale prices show with the original price struck through.
+
+Every run prints what was kept and why things were skipped. Add `--verbose` to list each skipped product. See all options with `node scripts/import-feed.js --help`.
+
+Test fixtures in `test/fixtures/` show each supported format.
+
 ## Project layout
 
 | File | What it does |
@@ -42,12 +79,14 @@ npm test
 | `js/faceShape.js` | Landmark measurements → mm, face-shape classifier |
 | `js/recommend.js` | Style guide per face shape, size fit, filtering and ranking |
 | `js/frames.js` | Draws every frame style in mm (thumbnails and try-on) |
-| `js/catalog.js` | Frame catalog (**sample data**) |
+| `js/catalog.js` | Built-in sample catalog + loader for `data/catalog.json` |
+| `js/feed/normalize.js` | Turns any feed's product into a frame: style, size, material, colour, price |
+| `scripts/import-feed.js` | CLI that imports retailer feeds into `data/catalog.json` |
 | `js/storage.js` | Favorites, preferences and profile persistence |
 
 ## Status / next steps
 
-- **The catalog is placeholder data.** The next big step is real inventory. Retailer affiliate feeds (CJ, Rakuten, Impact, etc.) usually include price, image, and often lens/bridge/temple sizes.
+- **Get approved for affiliate programs and import real feeds** (see above). Until then, the app runs on sample data.
 - **Classifier thresholds need tuning.** The prototype ratios in `faceShape.js` are educated starting values. Collect scans from people with known face shapes and adjust them.
 - Try-on uses drawn frames. With real products, overlay transparent front-view PNGs instead, scaled by the frame's real width.
 - Possible later additions: accounts to sync favorites across devices, and side-by-side comparison of saved frames.

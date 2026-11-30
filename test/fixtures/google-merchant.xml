@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0">
+<channel>
+<title>Example Optical feed</title>
+<item>
+  <g:id>EX-1001-BLK</g:id>
+  <g:item_group_id>EX-1001</g:item_group_id>
+  <g:title>Example Optical Marlow Square Eyeglasses - Matte Black</g:title>
+  <g:description><![CDATA[<p>A bold square frame in hand-polished acetate. Perfect for round faces.</p><ul><li>Size: 52-19-145</li><li>Lens height: 44 mm</li></ul>]]></g:description>
+  <g:link>https://example.com/track?id=1001&amp;aff=123</g:link>
+  <g:image_link>https://example.com/img/marlow-black.jpg</g:image_link>
+  <g:price>129.00 USD</g:price>
+  <g:sale_price>99.00 USD</g:sale_price>
+  <g:brand>Example Optical</g:brand>
+  <g:color>Matte Black</g:color>
+  <g:product_type>Eyewear &gt; Eyeglasses &gt; Square</g:product_type>
+  <g:availability>in stock</g:availability>
+</item>
+<item>
+  <g:id>EX-2002</g:id>
+  <g:title>Juno Cat-Eye Sunglasses</g:title>
+  <g:description>Polarized lenses with a titanium bridge. Lens Width: 54mm, Bridge: 17mm, Temple: 140mm.</g:description>
+  <g:link>https://example.com/track?id=2002</g:link>
+  <g:image_link>https://example.com/img/juno.jpg</g:image_link>
+  <g:price>189.00 USD</g:price>
+  <g:brand>Example Optical</g:brand>
+  <g:color>Havana</g:color>
+  <g:material>Acetate and titanium</g:material>
+  <g:availability>in stock</g:availability>
+</item>
+<item>
+  <g:id>EX-3003</g:id>
+  <g:title>Microfiber Lens Cleaning Cloth</g:title>
+  <g:link>https://example.com/cloth</g:link>
+  <g:price>5.00 USD</g:price>
+  <g:brand>Example Optical</g:brand>
+</item>
+<item>
+  <g:id>EX-4004</g:id>
+  <g:title>Pilot Aviator Glasses Gold</g:title>
+  <g:description>Classic metal aviator. Frame width 140 mm.</g:description>
+  <g:link>https://example.com/track?id=4004</g:link>
+  <g:price>79.00 USD</g:price>
+  <g:brand>Example Optical</g:brand>
+  <g:availability>out of stock</g:availability>
+</item>
+<item>
+  <g:id>EX-5005</g:id>
+  <g:title>Everyday Readers +1.50</g:title>
+  <g:description>Lightweight reading glasses.</g:description>
+  <g:link>https://example.com/track?id=5005</g:link>
+  <g:price>24.00 USD</g:price>
+  <g:brand>Example Optical</g:brand>
+</item>
+</channel>
+</rss>

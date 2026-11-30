@@ -1,0 +1,12 @@
+{"products":[
+ {"id":9001,"title":"Wilder Oval","handle":"wilder-oval","vendor":"Demo Eyewear","product_type":"Eyeglasses","tags":["oval","metal","women"],
+  "body_html":"<p>Delicate oval wire frame.</p><p><strong>Measurements:</strong> 50-18-140</p>",
+  "options":[{"name":"Color"}],
+  "variants":[{"title":"Gold","option1":"Gold","price":"68.00","compare_at_price":null,"available":true},{"title":"Silver","option1":"Silver","price":"68.00","available":false}],
+  "images":[{"src":"https://cdn.example.net/wilder.jpg"}]},
+ {"id":9002,"title":"Gift Card","handle":"gift-card","vendor":"Demo Eyewear","product_type":"Gift Card","tags":[],"body_html":"","options":[{"name":"Amount"}],
+  "variants":[{"title":"$50","option1":"$50","price":"50.00","available":true}],"images":[]},
+ {"id":9003,"title":"Rowan","handle":"rowan","vendor":"Demo Eyewear","product_type":"Sunglasses","tags":["shape:wayfarer"],
+  "body_html":"<p>Our take on the classic. Fits medium faces.</p>","options":[{"name":"Color"}],
+  "variants":[{"title":"Black","option1":"Black","price":"95.00","compare_at_price":"120.00","available":true}],"images":[{"src":"https://cdn.example.net/rowan.jpg"}]}
+]}

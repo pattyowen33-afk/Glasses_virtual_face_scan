@@ -1,4 +1,4 @@
-import { CATALOG, totalWidth, sizeLabel } from './catalog.js';
+import { CATALOG, totalWidth, sizeLabel, loadCatalog } from './catalog.js';
 import { drawFrameOnFace, frameThumb } from './frames.js';
 import { measure, summarize, SHAPES, SHAPE_INFO } from './faceShape.js';
 import { rankFrames, STYLE_LABEL } from './recommend.js';
@@ -22,6 +22,7 @@ const el = {
   prefType: $('prefType'), prefMaterial: $('prefMaterial'), prefSort: $('prefSort'), prefHideAvoid: $('prefHideAvoid'),
   results: $('results'), matchCount: $('matchCount'), favCount: $('favCount'),
   tabMatches: $('tabMatches'), tabFavorites: $('tabFavorites'), cardTpl: $('cardTpl'),
+  disclaimer: $('disclaimer'),
 };
 const ctx = el.canvas.getContext('2d');
 
@@ -42,7 +43,11 @@ const state = {
   profile: store.loadProfile(),   // { shape, faceWidthMm, pdMm, shapeScores, source }
   prefs: { budgetMax: null, type: 'all', material: 'all', sort: 'match', hideAvoid: false, ...store.loadPrefs() },
   lastRanked: [],
+  catalog: CATALOG,
+  catalogMeta: { isSample: true, sources: [] },
 };
+
+const findFrame = (id) => state.catalog.find((f) => f.id === id);
 
 // ---------- Face landmarker ----------
 
@@ -253,7 +258,7 @@ function render() {
 
   if (state.scanning) drawScanDots(lm, W, H);
 
-  const frame = state.tryOnId && CATALOG.find((f) => f.id === state.tryOnId);
+  const frame = state.tryOnId && findFrame(state.tryOnId);
   if (frame) {
     const m = measure(lm, W, H);
     if (!m) return;
@@ -383,21 +388,21 @@ function updatePrefs(patch) {
 
 function similarUrl(f) {
   const parts = [STYLE_LABEL[f.style], f.colorName, f.material === 'mixed' ? '' : f.material,
-    f.type === 'sunglasses' ? 'sunglasses' : 'eyeglasses frames', `${f.lensWidth}-${f.bridge}`];
+    f.type === 'sunglasses' ? 'sunglasses' : 'eyeglasses frames', f.sizeKnown === false ? '' : `${f.lensWidth}-${f.bridge}`];
   if (state.prefs.budgetMax != null) parts.push(`under $${state.prefs.budgetMax}`);
   const q = parts.filter(Boolean).join(' ');
   return `https://www.google.com/search?tbm=shop&q=${encodeURIComponent(q)}`;
 }
 
 function renderResults() {
-  const ranked = rankFrames(CATALOG, state.profile, state.prefs);
+  const ranked = rankFrames(state.catalog, state.profile, state.prefs);
   state.lastRanked = ranked;
   const favSet = new Set(state.favorites);
   el.matchCount.textContent = `(${ranked.length})`;
   el.favCount.textContent = state.favorites.length ? `(${state.favorites.length})` : '';
 
   const list = state.tab === 'favorites'
-    ? rankFrames(CATALOG, state.profile, { sort: state.prefs.sort }).filter((r) => favSet.has(r.frame.id))
+    ? rankFrames(state.catalog, state.profile, { sort: state.prefs.sort }).filter((r) => favSet.has(r.frame.id))
     : ranked;
 
   el.results.innerHTML = '';
@@ -415,13 +420,32 @@ function renderResults() {
     const node = el.cardTpl.content.firstElementChild.cloneNode(true);
     node.dataset.id = f.id;
     node.classList.toggle('active', f.id === state.tryOnId);
-    node.querySelector('.thumb').src = frameThumb(f);
-    node.querySelector('.thumb').alt = `${f.name} ${STYLE_LABEL[f.style]} frame in ${f.colorName}`;
+    const img = node.querySelector('.thumb');
+    img.alt = `${f.name} ${STYLE_LABEL[f.style]} frame in ${f.colorName}`;
+    if (f.image) {
+      img.classList.add('photo');
+      img.loading = 'lazy';
+      img.referrerPolicy = 'no-referrer';
+      img.src = f.image;
+      img.addEventListener('error', () => { img.classList.remove('photo'); img.src = frameThumb(f); }, { once: true });
+    } else {
+      img.src = frameThumb(f);
+    }
     node.querySelector('.fc-name').textContent = f.name;
     node.querySelector('.fc-brand').textContent = f.brand;
-    node.querySelector('.fc-price').textContent = `$${f.price}`;
-    node.querySelector('.fc-meta').textContent =
-      `${STYLE_LABEL[f.style]} · ${f.colorName} · ${f.lensWidth}-${f.bridge}-${f.temple} · ${sizeLabel(f)} (${totalWidth(f)}mm)`;
+    const price = node.querySelector('.fc-price');
+    price.textContent = money(f.price, f.currency);
+    if (f.regularPrice > f.price) {
+      const was = document.createElement('s');
+      was.className = 'was';
+      was.textContent = money(f.regularPrice, f.currency);
+      price.prepend(was, ' ');
+    }
+    const width = totalWidth(f);
+    const sizeText = f.sizeKnown === false
+      ? (width ? `${width}mm wide` : 'Size not listed')
+      : `${f.lensWidth}-${f.bridge}${f.temple ? `-${f.temple}` : ''} · ${sizeLabel(f)} (${width}mm)`;
+    node.querySelector('.fc-meta').textContent = `${STYLE_LABEL[f.style]} · ${f.colorName} · ${sizeText}`;
 
     const score = node.querySelector('.fc-score');
     if (hasProfile) {
@@ -444,18 +468,47 @@ function renderResults() {
     fav.textContent = on ? '♥' : '♡';
     fav.setAttribute('aria-label', on ? `Remove ${f.name} from saved` : `Save ${f.name}`);
 
-    node.querySelector('.similar').href = similarUrl(f);
+    const link = node.querySelector('.similar');
+    if (f.url) {
+      link.href = f.url;
+      link.textContent = 'View at store ↗';
+      link.rel = 'noopener sponsored';
+    } else {
+      link.href = similarUrl(f);
+    }
     frag.append(node);
   }
   el.results.append(frag);
 }
 
+const moneyFmt = {};
+function money(amount, currency = 'USD') {
+  try {
+    const key = `${currency}:${amount % 1 ? 2 : 0}`;
+    moneyFmt[key] ??= new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: amount % 1 ? 2 : 0 });
+    return moneyFmt[key].format(amount);
+  } catch {
+    return `$${amount}`;
+  }
+}
+
+function renderDisclaimer() {
+  const m = state.catalogMeta;
+  if (m.isSample) {
+    el.disclaimer.textContent = 'Showing sample frames (placeholder brands and prices). Import a real retailer feed with scripts/import-feed.js. "Find similar" searches real stores for the same style, size and budget.';
+  } else {
+    const when = m.generatedAt ? new Date(m.generatedAt).toLocaleDateString() : 'recently';
+    const names = [...new Set(m.sources.map((s) => s.label))].join(', ');
+    el.disclaimer.textContent = `${state.catalog.length} frames from ${names || 'retailer feeds'}, updated ${when}. Prices can change, so check the store before you buy. Try-on shows the frame's shape and size, not the exact product.`;
+  }
+}
+
 function setTryOn(id) {
   state.tryOnId = id;
   state.pose = null;
-  const f = id && CATALOG.find((x) => x.id === id);
+  const f = id && findFrame(id);
   el.tryonBar.hidden = !f;
-  if (f) el.tryonName.textContent = `${f.brand} ${f.name} · $${f.price}`;
+  if (f) el.tryonName.textContent = `${f.brand} ${f.name} · ${money(f.price, f.currency)}`;
   el.results.querySelectorAll('.frame-card').forEach((c) => c.classList.toggle('active', c.dataset.id === id));
   if (f && !state.mode) showMsg('Start your camera or upload a photo to see these on your face.', 4000);
   if (state.mode === 'photo') render();
@@ -474,7 +527,7 @@ function stepTryOn(dir) {
 
 function snapshot() {
   const a = document.createElement('a');
-  const f = CATALOG.find((x) => x.id === state.tryOnId);
+  const f = findFrame(state.tryOnId);
   a.download = `tryon-${f ? f.id : 'frame'}.png`;
   a.href = el.canvas.toDataURL('image/png');
   a.click();
@@ -532,6 +585,15 @@ el.results.addEventListener('click', (e) => {
 renderProfile();
 renderPrefs();
 renderResults();
+renderDisclaimer();
+
+loadCatalog().then((c) => {
+  if (c.isSample) return;
+  state.catalog = c.frames;
+  state.catalogMeta = c;
+  renderDisclaimer();
+  renderResults();
+});
 
 if (!navigator.mediaDevices?.getUserMedia) {
   el.btnCamera.disabled = true;

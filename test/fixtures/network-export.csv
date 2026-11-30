@@ -1,0 +1,5 @@
+PROGRAM_NAME,SKU,NAME,DESCRIPTION,MANUFACTURER,PRICE,SALE_PRICE,CURRENCY,BUY_URL,IMAGE_URL,ADVERTISER_CATEGORY,KEYWORDS
+Sample Frames Co,SF-77,"Hollis Round Glasses, Clear Crystal","Round keyhole-bridge frame. 48□22 145. Lightweight ""bio-acetate"".",Sample Frames Co,85.00,,USD,https://example.org/c?u=sf77,https://example.org/i/sf77.jpg,Eyeglasses,"round, crystal, unisex"
+Sample Frames Co,SF-78,Dorian Browline Eyeglasses,"Retro browline with metal lower rim. 51-20-145",Sample Frames Co,110.00,95.00,USD,https://example.org/c?u=sf78,https://example.org/i/sf78.jpg,Eyeglasses,"browline, tortoise"
+Sample Frames Co,SF-79,Hard Shell Glasses Case,Protective case,Sample Frames Co,15.00,,USD,https://example.org/c?u=sf79,,Accessories,case
+Sample Frames Co,SF-80,Atlas Hexagonal Frames,"Geometric titanium frame, eye size 50, bridge 21, temple 140",Sample Frames Co,140.00,,USD,https://example.org/c?u=sf80,,Eyeglasses,"geometric, silver"

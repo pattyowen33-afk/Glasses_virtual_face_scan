@@ -31,8 +31,10 @@ export function styleFit(style, shape) {
 // few mm. faceWidthMm here is measured cheek-to-cheek near the ears.
 export function sizeFit(frame, faceWidthMm) {
   if (!faceWidthMm) return { score: 0.5, diff: null, level: 'unknown' };
+  const width = totalWidth(frame);
+  if (width == null) return { score: 0.35, diff: null, level: 'unlisted' };
   const ideal = faceWidthMm - 4;
-  const diff = totalWidth(frame) - ideal; // + = frame wider than ideal
+  const diff = width - ideal; // + = frame wider than ideal
   const score = Math.max(0, 1 - Math.abs(diff) / 14);
   let level = 'good';
   if (Math.abs(diff) <= 5) level = 'great';
@@ -57,7 +59,11 @@ export function scoreFrame(frame, profile) {
   else if (zf.level === 'too-wide') reasons.push({ good: false, text: `About ${Math.round(zf.diff)}mm wide for you` });
   else if (zf.level === 'too-narrow') reasons.push({ good: false, text: `About ${Math.round(-zf.diff)}mm narrow for you` });
 
-  const hasSize = zf.diff !== null;
+  else if (zf.level === 'unlisted') reasons.push({ good: false, text: 'Seller doesn\'t list frame size' });
+
+  // Frames with no listed size get a below-average size score so they aren't
+  // ranked above frames we know fit.
+  const hasSize = zf.level !== 'unknown';
   const score = hasSize ? 0.6 * sf.score + 0.4 * zf.score : sf.score;
   return { score: Math.round(score * 100), style: sf, size: zf, reasons };
 }
