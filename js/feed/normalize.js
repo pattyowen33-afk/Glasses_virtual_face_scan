@@ -28,6 +28,7 @@ const ALIASES = {
   lensHeight:  ['lensheight', 'bheight', 'b'],
   frameWidth:  ['framewidth', 'totalwidth', 'overallwidth'],
   availability:['availability', 'instock', 'stock'],
+  gender:      ['gender', 'targetgender', 'department', 'agegroupgender'],
 };
 
 const keyOf = (k) => String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -93,6 +94,20 @@ export function inferStyle(...texts) {
 
 export function inferType(text) {
   return /\bsun[\s-]?glass(?:es)?\b|\bsunnies\b|\bshades\b|\bpolari[sz]ed\b/i.test(text) ? 'sunglasses' : 'eyeglasses';
+}
+
+// men | women | unisex. A dedicated gender column wins; otherwise look for
+// "men's" / "women's" in the text. Both or neither → unisex.
+export function inferGender(field, text = '') {
+  const read = (t) => {
+    const s = String(t || '').toLowerCase();
+    if (/\bunisex\b|\ball genders?\b/.test(s)) return 'unisex';
+    const m = /\b(?:men|mens|men's|man|male|boys?|gents?)\b/.test(s);
+    const w = /\b(?:women|womens|women's|woman|female|ladies|girls?)\b/.test(s);
+    if (m && w) return 'unisex';
+    return m ? 'men' : w ? 'women' : null;
+  };
+  return read(field) || read(text) || 'unisex';
 }
 
 export function inferMaterial(text) {
@@ -259,6 +274,7 @@ export function normalizeProduct(flat, options = {}) {
     currency: p.currency || options.currency || 'USD',
     style,
     type: inferType(all),
+    gender: inferGender(f.gender, `${title} ${category} ${tags}`),
     material: inferMaterial(`${f.material || ''} ${title} ${tags} ${description}`),
     color: color.hex,
     colorName: color.label,

@@ -1,4 +1,4 @@
-import { totalWidth } from './catalog.js';
+import { totalWidth, genderOf } from './catalog.js';
 
 // Common optician / stylist guidance: frames that contrast with your face
 // shape tend to balance it. great = strong match, good = fine, avoid = tends
@@ -70,14 +70,16 @@ export function scoreFrame(frame, profile) {
 
 /**
  * Filter by preferences then rank.
- * prefs: { budgetMax: number|null, type: 'all'|'eyeglasses'|'sunglasses',
+ * prefs: { budgetMax: number|null, type: 'all'|'eyeglasses'|'sunglasses', gender: 'all'|'men'|'women',
  *          material: 'all'|..., sort: 'match'|'price-asc'|'price-desc', hideAvoid: bool }
  */
 export function rankFrames(catalog, profile, prefs = {}) {
-  const { budgetMax = null, type = 'all', material = 'all', sort = 'match', hideAvoid = false } = prefs;
+  const { budgetMax = null, type = 'all', material = 'all', sort = 'match', hideAvoid = false, gender = 'all' } = prefs;
   let list = catalog
     .filter((f) => budgetMax == null || f.price <= budgetMax)
     .filter((f) => type === 'all' || f.type === type)
+    // "Men's" shows men's + unisex frames; "Women's" shows women's + unisex.
+    .filter((f) => gender === 'all' || genderOf(f) === gender || genderOf(f) === 'unisex')
     .filter((f) => material === 'all' || f.material === material)
     .map((f) => ({ frame: f, ...scoreFrame(f, profile) }));
 

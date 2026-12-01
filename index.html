@@ -130,6 +130,13 @@
           </div>
         </div>
         <div class="pref-grid">
+          <label>Frames for
+            <select id="prefGender">
+              <option value="all">Everyone</option>
+              <option value="men">Men (+ unisex)</option>
+              <option value="women">Women (+ unisex)</option>
+            </select>
+          </label>
           <label>Type
             <select id="prefType">
               <option value="all">All</option>
@@ -186,6 +193,9 @@
             <label>Size (lens-bridge-temple) <input id="addSize" placeholder="52-18-145" /></label>
             <label>Lens height (mm, optional) <input id="addHeight" type="number" min="20" max="65" /></label>
             <label>Colour <input id="addColor" placeholder="Tortoise" /></label>
+            <label>For
+              <select id="addGender"><option value="unisex">Unisex</option><option value="men">Men</option><option value="women">Women</option></select>
+            </label>
             <label>Type
               <select id="addType"><option value="eyeglasses">Eyeglasses</option><option value="sunglasses">Sunglasses</option></select>
             </label>

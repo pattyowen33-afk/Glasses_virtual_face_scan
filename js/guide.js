@@ -34,7 +34,8 @@ export function shoppingGuide(profile, prefs = {}) {
   const great = g ? g.great : [];
   const avoid = g ? g.avoid : [];
   const size = idealSizes(profile?.faceWidthMm);
-  const kind = prefs.type === 'sunglasses' ? 'sunglasses' : 'glasses';
+  const who = prefs.gender === 'men' ? "men's " : prefs.gender === 'women' ? "women's " : '';
+  const kind = who + (prefs.type === 'sunglasses' ? 'sunglasses' : 'glasses');
   const budget = prefs.budgetMax != null ? ` under $${prefs.budgetMax}` : '';
 
   const topStyles = great.slice(0, 3);

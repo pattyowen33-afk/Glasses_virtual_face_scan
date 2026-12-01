@@ -1,10 +1,10 @@
-import { CATALOG, totalWidth, sizeLabel, loadCatalog } from './catalog.js';
+import { CATALOG, totalWidth, sizeLabel, loadCatalog, GENDER_LABEL, genderOf } from './catalog.js';
 import { drawFrameOnFace, frameThumb } from './frames.js';
 import { measure, summarize, SHAPES, SHAPE_INFO } from './faceShape.js';
 import { rankFrames, STYLE_LABEL } from './recommend.js';
 import * as store from './storage.js';
 import { shoppingGuide } from './guide.js';
-import { parseSizes, inferStyle, inferType, inferColor, inferMaterial, parsePrice, estimateLensHeight } from './feed/normalize.js';
+import { parseSizes, inferStyle, inferType, inferColor, inferMaterial, inferGender, parsePrice, estimateLensHeight } from './feed/normalize.js';
 
 const VISION_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
@@ -34,7 +34,7 @@ const el = {
   guideSizeRow: $('guideSizeRow'), guideSizes: $('guideSizes'), guideSizeNote: $('guideSizeNote'), guideSearches: $('guideSearches'),
   addForm: $('addForm'), addPaste: $('addPaste'), addParse: $('addParse'), addName: $('addName'), addBrand: $('addBrand'),
   addPrice: $('addPrice'), addStyle: $('addStyle'), addSize: $('addSize'), addHeight: $('addHeight'), addColor: $('addColor'),
-  addType: $('addType'), addUrl: $('addUrl'), addStatus: $('addStatus'),
+  addType: $('addType'), addUrl: $('addUrl'), addStatus: $('addStatus'), addGender: $('addGender'), prefGender: $('prefGender'),
 };
 const ctx = el.canvas.getContext('2d');
 
@@ -53,7 +53,7 @@ const state = {
   tab: 'matches',
   favorites: store.loadFavorites(),
   profile: store.loadProfile(),   // { shape, faceWidthMm, pdMm, shapeScores, source }
-  prefs: { budgetMax: null, type: 'all', material: 'all', sort: 'match', hideAvoid: false, showSamples: true, ...store.loadPrefs() },
+  prefs: { budgetMax: null, type: 'all', gender: 'all', material: 'all', sort: 'match', hideAvoid: false, showSamples: true, ...store.loadPrefs() },
   customFrames: store.loadCustomFrames(),
   lastRanked: [],
   catalog: CATALOG,
@@ -432,6 +432,7 @@ function renderPrefs() {
     btn.classList.toggle('on', (b == null && v === 300) || v === b);
   });
   el.prefType.value = state.prefs.type;
+  el.prefGender.value = state.prefs.gender ?? 'all';
   el.prefMaterial.value = state.prefs.material;
   el.prefSort.value = state.prefs.sort;
   el.prefHideAvoid.checked = !!state.prefs.hideAvoid;
@@ -521,7 +522,7 @@ function renderResults() {
     const sizeText = f.sizeKnown === false
       ? (width ? `${width}mm wide` : 'Size not listed')
       : `${f.lensWidth}-${f.bridge}${f.temple ? `-${f.temple}` : ''} · ${sizeLabel(f)} (${width}mm)`;
-    node.querySelector('.fc-meta').textContent = `${STYLE_LABEL[f.style]} · ${f.colorName} · ${sizeText}`;
+    node.querySelector('.fc-meta').textContent = `${GENDER_LABEL[genderOf(f)]} · ${STYLE_LABEL[f.style]} · ${f.colorName} · ${sizeText}`;
 
     const score = node.querySelector('.fc-score');
     if (hasProfile) {
@@ -643,6 +644,7 @@ el.budgetChips.addEventListener('click', (e) => {
   if (v) updatePrefs({ budgetMax: v >= 300 ? null : v });
 });
 el.prefType.addEventListener('change', () => updatePrefs({ type: el.prefType.value }));
+el.prefGender.addEventListener('change', () => updatePrefs({ gender: el.prefGender.value }));
 el.prefMaterial.addEventListener('change', () => updatePrefs({ material: el.prefMaterial.value }));
 el.prefSort.addEventListener('change', () => updatePrefs({ sort: el.prefSort.value }));
 el.prefHideAvoid.addEventListener('change', () => updatePrefs({ hideAvoid: el.prefHideAvoid.checked }));
@@ -689,6 +691,7 @@ function fillFromText() {
   set(el.addHeight, sizes.lensHeight, 'lens height');
   if (color.label !== 'Unknown') set(el.addColor, color.label, 'colour');
   el.addType.value = inferType(rest);
+  el.addGender.value = inferGender(null, rest);
 
   const missing = [!el.addStyle.value && 'style', !el.addSize.value && 'size', !el.addPrice.value && 'price'].filter(Boolean);
   el.addStatus.textContent = (filled.length ? `Filled in ${filled.join(', ')}.` : 'Couldn\'t find details in that text.')
@@ -718,6 +721,7 @@ function saveCustomFrame(e) {
     currency: 'USD',
     style,
     type: el.addType.value,
+    gender: el.addGender.value,
     material: inferMaterial(`${el.addPaste.value} ${el.addName.value}`),
     color: color.hex,
     colorName: colorText || 'Unknown',
