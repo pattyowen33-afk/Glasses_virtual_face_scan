@@ -576,7 +576,7 @@ function renderDisclaimer() {
   } else {
     const when = m.generatedAt ? new Date(m.generatedAt).toLocaleDateString() : 'recently';
     const names = [...new Set(m.sources.map((s) => s.label))].join(', ');
-    el.disclaimer.textContent = `${state.catalog.length} frames from ${names || 'retailer feeds'}, updated ${when}. Prices can change, so check the store before you buy. Try-on shows the frame's shape and size, not the exact product.`;
+    el.disclaimer.textContent = `${state.catalog.length} real frames from ${names || 'retailer feeds'}. Prices and sizes as listed on ${when}; prices include basic single-vision prescription lenses. Prices change, so check the store before you buy. Try-on draws each frame's shape and size, not the exact product.`;
   }
 }
 
@@ -791,6 +791,7 @@ loadCatalog().then((c) => {
   if (c.isSample) return;
   state.catalog = c.frames;
   state.catalogMeta = c;
+  el.prefShowSamples.closest('label').hidden = true; // real frames loaded; no example toggle needed
   renderDisclaimer();
   renderResults();
 });
